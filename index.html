@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MedVeda – DB Schema &amp; Workflow Diagrams</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --border: #2d3a4d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-hover: #79b8ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .container { max-width: 1400px; margin: 0 auto; padding: 24px; }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin: 0 0 24px 0;
+      color: var(--text);
+    }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .tabs button {
+      padding: 10px 16px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .tabs button:hover { background: var(--border); }
+    .tabs button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .panel h2 {
+      margin: 0;
+      padding: 14px 18px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .preview-wrap {
+      padding: 20px;
+      min-height: 320px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      border-radius: 0 0 12px 12px;
+    }
+    .preview-wrap img { max-width: 100%; height: auto; }
+    .preview-wrap .placeholder { color: var(--muted); }
+    .source-wrap { padding: 16px; }
+    .source-wrap textarea {
+      width: 100%;
+      min-height: 280px;
+      padding: 14px;
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      resize: vertical;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 16px 18px;
+      border-top: 1px solid var(--border);
+    }
+    .actions button {
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .btn-preview {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-preview:hover { background: var(--accent-hover); }
+    .btn-dl {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-dl:hover { background: var(--border); }
+    .format-row { padding: 0 18px 12px; display: flex; align-items: center; gap: 8px; }
+    .format-row label { font-size: 0.85rem; color: var(--muted); }
+    .format-row select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 6px;
+    }
+    .status { padding: 8px 18px; font-size: 0.85rem; color: var(--muted); }
+    .status.err { color: #f85149; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>DB Schema &amp; Workflow Diagrams</h1>
+    <p style="margin: 0 0 20px 0; color: var(--muted); font-size: 0.9rem;">
+      Preview, generate, and download PlantUML diagrams for EHealth Backend (DB schema, signup/login flows).
+    </p>
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="format-row">
+      <label for="format">Preview / Download format:</label>
+      <select id="format">
+        <option value="svg">SVG</option>
+        <option value="png">PNG</option>
+      </select>
+    </div>
+    <div class="layout">
+      <div class="panel">
+        <h2>Preview</h2>
+        <div class="preview-wrap" id="preview">
+          <span class="placeholder">Select a diagram and click Preview.</span>
+        </div>
+        <div class="status" id="status"></div>
+        <div class="actions">
+          <button type="button" class="btn-preview" id="btnPreview">Preview</button>
+          <button type="button" class="btn-dl" id="btnDownload">Download</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>PlantUML source</h2>
+        <div class="source-wrap">
+          <textarea id="source" spellcheck="false" placeholder="PlantUML source..."></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const DIAGRAMS = {
+        'DB Schema (tables & relations)': `@startuml db_schema
+title EHealth Backend - DB Schema (Signup / Login / Onboarding)
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+package "core" {
+  entity "users" as users {
+    * id : uuid PK
+    --
+    email : text
+    password_hash : text
+    display_name : text
+    public_id : text
+    timezone : text
+    record_status : text
+    email_verified_at : timestamptz
+    phone_verified_at : timestamptz
+    created_at : timestamptz
+  }
+
+  entity "tenants" as tenants {
+    * id : uuid PK
+    --
+    name : text
+    tenant_type : text (marketplace|solo|organization)
+    status : text
+    created_at : timestamptz
+  }
+
+  entity "tenant_users" as tenant_users {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    tenant_id : uuid FK -> tenants
+    role_id : uuid FK -> roles
+    created_at : timestamptz
+  }
+
+  entity "roles" as roles {
+    * id : uuid PK
+    --
+    name : text
+    tenant_id : uuid FK -> tenants
+  }
+
+  entity "signup_progress" as signup_progress {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    actor_type : text
+    identity_verified : boolean
+    current_phase : text
+    allowed_next : text[]
+    schema_version : int
+    region : text
+    service_type : text
+    status : text (in_progress|completed|abandoned|expired)
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+
+  entity "workflow_templates" as workflow_templates {
+    * id : uuid PK
+    --
+    actor_type : text
+    region : text
+    service_type : text
+    schema_version : int
+    created_at : timestamptz
+  }
+
+  entity "workflow_phases" as workflow_phases {
+    * id : uuid PK
+    --
+    workflow_template_id : uuid FK -> workflow_templates
+    phase_id : text
+    order_index : int
+    required_document_types : jsonb
+    created_at : timestamptz
+  }
+
+  entity "user_preferences" as user_preferences {
+    * user_id : uuid PK FK -> users
+    --
+    last_tenant_id : uuid FK -> tenants
+    updated_at : timestamptz
+  }
+
+  entity "person_profiles" as person_profiles {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    full_name : text
+    date_of_birth : date
+    phone : text
+    created_at : timestamptz
+  }
+
+  entity "medical_licenses" as medical_licenses {
+    * id : uuid PK
+    --
+    license_number : text
+    license_state : text
+    license_country : text
+    holder_person_profile_id : uuid FK -> person_profiles
+    verification_status : text (PENDING|VERIFIED|REJECTED|CONFLICT)
+    verified_at : timestamptz
+    verified_by : uuid FK -> users
+    created_at : timestamptz
+  }
+
+  entity "organization_applications" as org_apps {
+    * id : uuid PK
+    --
+    applicant_user_id : uuid FK -> users
+    legal_name : text
+    trade_name : text
+    registration_number : text
+    contact_email : text
+    contact_name : text
+    organization_type : text
+    status : text (PENDING|UNDER_REVIEW|APPROVED|REJECTED|...)
+    reviewed_by_user_id : uuid FK -> users
+    created_tenant_id : uuid FK -> tenants
+    created_at : timestamptz
+  }
+}
+
+package "access" {
+  entity "verification_tokens" as verification_tokens {
+    * id : uuid PK
+    --
+    contact : text (email or phone)
+    token_type : text
+    token_hash : text
+    expires_at : timestamptz
+    user_id : uuid FK -> users
+    created_at : timestamptz
+  }
+
+  entity "idempotency_keys" as idempotency_keys {
+    * id : uuid PK
+    --
+    idempotency_key : text
+    scope_type : text
+    scope_id : text
+    result_json : jsonb
+    created_at : timestamptz
+  }
+}
+
+package "org" {
+  entity "organization_documents" as org_docs {
+    * id : uuid PK
+    --
+    organization_application_id : uuid FK -> org_apps
+    tenant_id : uuid FK -> tenants
+    document_type : text
+    file_key : text
+    uploaded_by_user_id : uuid FK -> users
+    uploaded_at : timestamptz
+  }
+}
+
+package "vendor" {
+  entity "vendor_profiles" as vendor_profiles {
+    * id : uuid PK
+    --
+    tenant_id : uuid FK -> tenants
+    approval_status : text
+    created_at : timestamptz
+  }
+
+  entity "doctor_profiles" as doctor_profiles {
+    * id : uuid PK
+    --
+    vendor_profile_id : uuid FK -> vendor_profiles
+    person_profile_id : uuid FK -> person_profiles
+    license_id : uuid FK -> medical_licenses
+    created_at : timestamptz
+  }
+}
+
+users ||--o{ signup_progress : "has"
+users ||--o| user_preferences : "has"
+users ||--o{ tenant_users : "has"
+users ||--o| person_profiles : "has"
+users ||--o{ org_apps : "applicant"
+users ||--o{ verification_tokens : "for"
+
+tenants ||--o{ tenant_users : "has"
+tenants ||--o{ roles : "has"
+tenants ||--o| vendor_profiles : "has"
+tenants ||--o{ org_docs : "has"
+org_apps ||--o{ org_docs : "has"
+
+workflow_templates ||--o{ workflow_phases : "has"
+
+person_profiles ||--o{ medical_licenses : "holder"
+person_profiles ||--o{ doctor_profiles : "has"
+medical_licenses ||--o{ doctor_profiles : "linked"
+vendor_profiles ||--o{ doctor_profiles : "has"
+
+org_apps }o--|| tenants : "created_tenant_id"
+
+@enduml`,
+
+        'Signup – Sequence': `@startuml signup_sequence
+title Signup Flow - Sequence (Solo Doctor)
+actor User
+participant "Frontend" as FE
+participant "Backend API" as API
+database "Database" as DB
+
+== Role + Basic account ==
+User -> FE: Select role, email, password
+FE -> API: POST /access/signup\\n{email, password, display_name}
+API -> DB: INSERT core.users
+DB --> API: user id
+API --> FE: 200 {access_token, user}
+FE -> FE: Store token
+
+== Email verification ==
+User -> FE: Request email OTP
+FE -> API: POST /access/verify-email/send\\nBearer token, {email}
+API -> DB: Store OTP / send email
+API --> FE: 200
+User -> FE: Enter email OTP code
+FE -> API: POST /access/verify-email/confirm\\n{email, code}
+API -> DB: SET email_verified_at
+API --> FE: 200
+
+== Phone verification ==
+User -> FE: Enter phone
+FE -> API: POST /access/verify-phone/send\\nBearer, {phone}
+API -> DB: Store OTP / send SMS
+API --> FE: 200
+User -> FE: Enter phone OTP
+FE -> API: POST /access/verify-phone/confirm\\nBearer, {phone, code}
+API -> DB: SET phone_verified_at
+API --> FE: 200
+
+== Identity established - Lock role ==
+FE -> API: POST /signup/start\\nBearer, {actor_type: doctor}
+API -> DB: SELECT identity verified?\\nINSERT/GET signup_progress
+DB --> API: progress
+API --> FE: 200 {allowed_next: [personal_profile]}
+
+== Create solo tenant (Model A) ==
+FE -> API: POST /tenant/solo\\nBearer, Idempotency-Key, {name}
+API -> DB: INSERT core.tenants, tenant_users
+DB --> API: tenant_id
+API --> FE: 200 {tenant_id}
+
+== Role-based phases ==
+FE -> API: GET /signup/schema?actor=doctor&region=IN
+API -> DB: SELECT workflow_phases
+DB --> API: stages
+API --> FE: 200 {stages, schema_version}
+
+loop For each phase (strict order)
+  User -> FE: Fill phase form
+  FE -> API: POST /signup/submit-phase\\nBearer, {phase_id, payload}
+  API -> DB: UPDATE signup_progress\\n(current_phase, allowed_next)
+  DB --> API: OK
+  API --> FE: 200 {allowed_next}
+end
+
+== Onboard doctor ==
+FE -> API: POST /vendor/onboard-doctor\\nBearer, {tenant_id, license_number, full_name, ...}
+API -> DB: person_profile, medical_license,\\nvendor_profile, doctor_profile
+DB --> API: ids
+API --> FE: 200
+
+@enduml`,
+
+        'Signup – Activity': `@startuml signup_activity
+title Signup Flow - Activity (All Roles)
+start
+:Create account page;
+:Select role\\n(Patient | Doctor | Organisation | other);
+
+:Enter username, email, password;
+:POST /access/signup\\nor POST /access/signup/google;
+if (Success?) then (yes)
+else (no)
+  :400 Email already registered;
+  stop
+endif
+
+:POST /access/verify-email/send;
+:User receives OTP;
+:POST /access/verify-email/confirm\\n{email, code};
+:Set email_verified_at;
+
+:User enters phone;
+:POST /access/verify-phone/send;
+:POST /access/verify-phone/confirm\\n{phone, code};
+:Set phone_verified_at;
+
+:Identity established;
+
+:POST /signup/start\\n{actor_type, region?, service_type?};
+if (Identity verified?) then (yes)
+else (no)
+  :403 identity_not_established;
+  stop
+endif
+
+if (Solo doctor?) then (yes)
+  :POST /tenant/solo\\n(Model A - tenant early);
+endif
+
+:GET /signup/schema\\n(optional - stages, fields);
+
+repeat
+  :Submit next phase in allowed_next;
+  :POST /signup/submit-phase\\n{phase_id, payload};
+  :Backend updates current_phase, allowed_next;
+repeat while (allowed_next not empty?) is (yes)
+
+if (Solo doctor?) then (yes)
+  :POST /vendor/onboard-doctor;
+endif
+
+if (Organisation?) then (yes)
+  :Reviewer POST /org/applications/{id}/approve;
+endif
+
+:Onboarding complete;
+stop
+
+@enduml`,
+
+        'Login – Sequence': `@startuml login_sequence
+title Login Flow - Sequence
+actor User
+participant "Frontend" as FE
+participant "Backend API" as API
+database "Database" as DB
+
+User -> FE: Email + password (or Google id_token)
+FE -> API: POST /access/login\\n{email, password}\\nor POST /access/login/google {id_token}
+API -> DB: Find user, verify password / Google token
+DB --> API: user, contexts
+
+API -> API: Load contexts (tenant_user, role)\\nPick default context (requested / last / org_admin / doctor / patient)
+API -> DB: UPDATE user_preferences last_tenant_id (if chosen)
+API -> API: Build JWT (sub, email, tenant_id, actor_type)
+API --> FE: 200 {access_token, user}
+
+FE -> FE: Store token
+
+alt Multiple contexts
+  FE -> API: GET /access/me/contexts\\nBearer
+  API -> DB: SELECT tenant_users, tenants, roles
+  DB --> API: list
+  API --> FE: 200 {contexts: [{tenant_id, tenant_name, actor_type}, ...]}
+  User -> FE: Choose context
+  FE -> API: POST /access/token/context\\nBearer, {tenant_id}
+  API --> FE: 200 {access_token} (new JWT)
+  FE -> FE: Replace token, redirect by actor_type
+else Single context
+  FE -> FE: Redirect by actor_type from JWT
+end
+
+FE -> User: Redirect to Patient app | Doctor dashboard | Org dashboard | Staff dashboard
+
+@enduml`,
+
+        'Login – Activity': `@startuml login_activity
+title Login Flow - Activity
+start
+:User enters credentials\\n(email + password or Google);
+
+if (Method?) then (Google)
+  :POST /access/login/google\\n{id_token};
+else (Email/Password)
+  :POST /access/login\\n{email, password};
+endif
+
+if (Valid?) then (yes)
+else (no)
+  :401 Invalid token or password;
+  stop
+endif
+
+:Backend finds user;
+:Load contexts (tenant_user, tenant, role);
+:Pick default context\\n(requested / last_tenant_id / org_admin / doctor / staff / patient);
+:Issue JWT\\n(tenant_id, actor_type, ...);
+:Return access_token;
+
+:Frontend stores token;
+
+if (Multiple contexts?) then (yes)
+  :GET /access/me/contexts;
+  :Show context switcher;
+  :User selects context;
+  :POST /access/token/context\\n{tenant_id};
+  :Replace token with new JWT;
+endif
+
+:Redirect by actor_type;
+
+if (actor_type?) then (patient)
+  :Patient app;
+elseif (doctor)
+  :Doctor dashboard;
+elseif (org_admin)
+  :Organisation dashboard;
+else (staff)
+  :Staff dashboard;
+endif
+stop
+
+@enduml`
+      };
+
+      // PlantUML encoding: UTF-8 -> Deflate -> custom base64 (alphabet 0-9A-Za-z-_)
+      // See https://plantuml.com/text-encoding
+      function encode6bit(b) {
+        if (b < 10) return String.fromCharCode(48 + b);
+        b -= 10;
+        if (b < 26) return String.fromCharCode(65 + b);
+        b -= 26;
+        if (b < 26) return String.fromCharCode(97 + b);
+        b -= 26;
+        if (b === 0) return '-';
+        if (b === 1) return '_';
+        return '?';
+      }
+      function append3bytes(b1, b2, b3) {
+        var c1 = b1 >> 2;
+        var c2 = ((b1 & 0x3) << 4) | (b2 >> 4);
+        var c3 = ((b2 & 0xF) << 2) | (b3 >> 6);
+        var c4 = b3 & 0x3F;
+        return encode6bit(c1 & 0x3F) + encode6bit(c2 & 0x3F) + encode6bit(c3 & 0x3F) + encode6bit(c4 & 0x3F);
+      }
+      function encode64(data) {
+        var r = '';
+        for (var i = 0; i < data.length; i += 3) {
+          if (i + 2 === data.length) {
+            r += append3bytes(data[i], data[i + 1], 0);
+          } else if (i + 1 === data.length) {
+            r += append3bytes(data[i], 0, 0);
+          } else {
+            r += append3bytes(data[i], data[i + 1], data[i + 2]);
+          }
+        }
+        return r;
+      }
+      function encodePlantUML(text) {
+        if (typeof pako === 'undefined') throw new Error('pako not loaded');
+        var utf8 = unescape(encodeURIComponent(text));
+        var bytes = new Uint8Array(utf8.length);
+        for (var i = 0; i < utf8.length; i++) bytes[i] = utf8.charCodeAt(i);
+        var deflated = pako.deflateRaw(bytes, { level: 9 });
+        return encode64(deflated);
+      }
+
+      const BASE = 'https://www.plantuml.com/plantuml';
+      function diagramUrl(encoded, format) {
+        return BASE + '/' + (format === 'png' ? 'png' : 'svg') + '/' + encoded;
+      }
+
+      const tabsEl = document.getElementById('tabs');
+      const sourceEl = document.getElementById('source');
+      const previewEl = document.getElementById('preview');
+      const statusEl = document.getElementById('status');
+      const formatEl = document.getElementById('format');
+      const btnPreview = document.getElementById('btnPreview');
+      const btnDownload = document.getElementById('btnDownload');
+
+      const names = Object.keys(DIAGRAMS);
+      let currentKey = names[0];
+
+      names.forEach(function (name) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'tab');
+        btn.textContent = name;
+        btn.addEventListener('click', function () {
+          names.forEach(function (n) {
+            const b = tabsEl.querySelector('[data-name="' + n + '"]');
+            if (b) b.classList.toggle('active', n === name);
+          });
+          currentKey = name;
+          sourceEl.value = DIAGRAMS[name];
+          statusEl.textContent = '';
+          statusEl.classList.remove('err');
+          previewEl.innerHTML = '<span class="placeholder">Click Preview to generate.</span>';
+        });
+        btn.setAttribute('data-name', name);
+        if (name === currentKey) btn.classList.add('active');
+        tabsEl.appendChild(btn);
+      });
+
+      sourceEl.value = DIAGRAMS[currentKey];
+
+      function setStatus(msg, isErr) {
+        statusEl.textContent = msg;
+        statusEl.classList.toggle('err', !!isErr);
+      }
+
+      btnPreview.addEventListener('click', function () {
+        const src = sourceEl.value.trim();
+        if (!src) {
+          setStatus('No source to preview.', true);
+          return;
+        }
+        setStatus('Encoding…');
+        try {
+          const enc = encodePlantUML(src);
+          const fmt = formatEl.value;
+          const url = diagramUrl(enc, fmt);
+          setStatus('');
+          previewEl.innerHTML = fmt === 'svg'
+            ? '<img src="' + url + '" alt="Diagram" />'
+            : '<img src="' + url + '" alt="Diagram" />';
+          previewEl.querySelector('img').onerror = function () {
+            setStatus('Preview failed. Check source or try again.', true);
+          };
+        } catch (e) {
+          setStatus('Encode error: ' + e.message, true);
+        }
+      });
+
+      btnDownload.addEventListener('click', function () {
+        const src = sourceEl.value.trim();
+        if (!src) {
+          setStatus('No source to download.', true);
+          return;
+        }
+        setStatus('Preparing download…');
+        try {
+          const enc = encodePlantUML(src);
+          const fmt = formatEl.value;
+          const url = diagramUrl(enc, fmt);
+          const name = (currentKey.replace(/[^a-z0-9]+/gi, '_') || 'diagram').toLowerCase();
+          const ext = fmt === 'png' ? 'png' : 'svg';
+          fetch(url)
+            .then(function (r) { return r.blob(); })
+            .then(function (blob) {
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = name + '.' + ext;
+              a.click();
+              URL.revokeObjectURL(a.href);
+              setStatus('Downloaded ' + name + '.' + ext);
+            })
+            .catch(function () {
+              setStatus('Download failed.', true);
+            });
+        } catch (e) {
+          setStatus('Encode error: ' + e.message, true);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
