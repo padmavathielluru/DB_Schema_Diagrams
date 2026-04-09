@@ -1,0 +1,57 @@
+@startuml signup_activity
+title Signup Flow - Activity (All Roles)
+start
+:Create account page;
+:Select role\n(Patient | Doctor | Organisation | other);
+
+:Enter username, email, password;
+:POST /access/signup\nor POST /access/signup/google;
+if (Success?) then (yes)
+else (no)
+  :400 Email already registered;
+  stop
+endif
+
+:POST /access/verify-email/send;
+:User receives OTP;
+:POST /access/verify-email/confirm\n{email, code};
+:Set email_verified_at;
+
+:User enters phone;
+:POST /access/verify-phone/send;
+:POST /access/verify-phone/confirm\n{phone, code};
+:Set phone_verified_at;
+
+:Identity established;
+
+:POST /signup/start\n{actor_type, region?, service_type?};
+if (Identity verified?) then (yes)
+else (no)
+  :403 identity_not_established;
+  stop
+endif
+
+if (Solo doctor?) then (yes)
+  :POST /tenant/solo\n(Model A - tenant early);
+endif
+
+:GET /signup/schema\n(optional - stages, fields);
+
+repeat
+  :Submit next phase in allowed_next;
+  :POST /signup/submit-phase\n{phase_id, payload};
+  :Backend updates current_phase, allowed_next;
+repeat while (allowed_next not empty?) is (yes)
+
+if (Solo doctor?) then (yes)
+  :POST /vendor/onboard-doctor;
+endif
+
+if (Organisation?) then (yes)
+  :Reviewer POST /org/applications/{id}/approve;
+endif
+
+:Onboarding complete;
+stop
+
+@enduml

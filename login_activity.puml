@@ -1,0 +1,47 @@
+@startuml login_activity
+title Login Flow - Activity
+start
+:User enters credentials\n(email + password or Google);
+
+if (Method?) then (Google)
+  :POST /access/login/google\n{id_token};
+else (Email/Password)
+  :POST /access/login\n{email, password};
+endif
+
+if (Valid?) then (yes)
+else (no)
+  :401 Invalid token or password;
+  stop
+endif
+
+:Backend finds user;
+:Load contexts (tenant_user, tenant, role);
+:Pick default context\n(requested / last_tenant_id / org_admin / doctor / staff / patient);
+:Issue JWT\n(tenant_id, actor_type, ...);
+:Return access_token;
+
+:Frontend stores token;
+
+if (Multiple contexts?) then (yes)
+  :GET /access/me/contexts;
+  :Show context switcher;
+  :User selects context;
+  :POST /access/token/context\n{tenant_id};
+  :Replace token with new JWT;
+endif
+
+:Redirect by actor_type;
+
+if (actor_type?) then (patient)
+  :Patient app;
+elseif (doctor)
+  :Doctor dashboard;
+elseif (org_admin)
+  :Organisation dashboard;
+else (staff)
+  :Staff dashboard;
+endif
+stop
+
+@enduml

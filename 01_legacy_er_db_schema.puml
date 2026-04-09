@@ -1,0 +1,212 @@
+@startuml 01_legacy_er_db_schema
+title EHealth Backend - DB Schema (Legacy ER mirror of docs/uml/db_schema.puml)
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+package "core" {
+  entity "users" as users {
+    * id : uuid PK
+    --
+    email : text
+    password_hash : text
+    display_name : text
+    public_id : text
+    timezone : text
+    record_status : text
+    email_verified_at : timestamptz
+    phone_verified_at : timestamptz
+    created_at : timestamptz
+  }
+
+  entity "tenants" as tenants {
+    * id : uuid PK
+    --
+    name : text
+    tenant_type : text (marketplace|solo|organization)
+    status : text
+    created_at : timestamptz
+  }
+
+  entity "tenant_users" as tenant_users {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    tenant_id : uuid FK -> tenants
+    role_id : uuid FK -> roles
+    created_at : timestamptz
+  }
+
+  entity "roles" as roles {
+    * id : uuid PK
+    --
+    name : text
+    tenant_id : uuid FK -> tenants
+  }
+
+  entity "signup_progress" as signup_progress {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    actor_type : text
+    identity_verified : boolean
+    current_phase : text
+    allowed_next : text[]
+    schema_version : int
+    region : text
+    service_type : text
+    status : text (in_progress|completed|abandoned|expired)
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+
+  entity "workflow_templates" as workflow_templates {
+    * id : uuid PK
+    --
+    actor_type : text
+    region : text
+    service_type : text
+    schema_version : int
+    created_at : timestamptz
+  }
+
+  entity "workflow_phases" as workflow_phases {
+    * id : uuid PK
+    --
+    workflow_template_id : uuid FK -> workflow_templates
+    phase_id : text
+    order_index : int
+    required_document_types : jsonb
+    created_at : timestamptz
+  }
+
+  entity "user_preferences" as user_preferences {
+    * user_id : uuid PK FK -> users
+    --
+    last_tenant_id : uuid FK -> tenants
+    updated_at : timestamptz
+  }
+
+  entity "person_profiles" as person_profiles {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    full_name : text
+    date_of_birth : date
+    phone : text
+    created_at : timestamptz
+  }
+
+  entity "medical_licenses" as medical_licenses {
+    * id : uuid PK
+    --
+    license_number : text
+    license_state : text
+    license_country : text
+    holder_person_profile_id : uuid FK -> person_profiles
+    verification_status : text (PENDING|VERIFIED|REJECTED|CONFLICT)
+    verified_at : timestamptz
+    verified_by : uuid FK -> users
+    created_at : timestamptz
+  }
+
+  entity "organization_applications" as org_apps {
+    * id : uuid PK
+    --
+    applicant_user_id : uuid FK -> users
+    legal_name : text
+    trade_name : text
+    registration_number : text
+    contact_email : text
+    contact_name : text
+    organization_type : text
+    status : text (PENDING|UNDER_REVIEW|APPROVED|REJECTED|...)
+    reviewed_by_user_id : uuid FK -> users
+    created_tenant_id : uuid FK -> tenants
+    created_at : timestamptz
+  }
+}
+
+package "access" {
+  entity "verification_tokens" as verification_tokens {
+    * id : uuid PK
+    --
+    contact : text (email or phone)
+    token_type : text
+    token_hash : text
+    expires_at : timestamptz
+    user_id : uuid FK -> users
+    created_at : timestamptz
+  }
+
+  entity "idempotency_keys" as idempotency_keys {
+    * id : uuid PK
+    --
+    idempotency_key : text
+    scope_type : text
+    scope_id : text
+    result_json : jsonb
+    created_at : timestamptz
+  }
+}
+
+package "org" {
+  entity "organization_documents" as org_docs {
+    * id : uuid PK
+    --
+    organization_application_id : uuid FK -> org_apps
+    tenant_id : uuid FK -> tenants
+    document_type : text
+    file_key : text
+    uploaded_by_user_id : uuid FK -> users
+    uploaded_at : timestamptz
+  }
+}
+
+package "vendor" {
+  entity "vendor_profiles" as vendor_profiles {
+    * id : uuid PK
+    --
+    tenant_id : uuid FK -> tenants
+    approval_status : text
+    created_at : timestamptz
+  }
+
+  entity "doctor_profiles" as doctor_profiles {
+    * id : uuid PK
+    --
+    vendor_profile_id : uuid FK -> vendor_profiles
+    person_profile_id : uuid FK -> person_profiles
+    license_id : uuid FK -> medical_licenses
+    created_at : timestamptz
+  }
+}
+
+users ||--o{ signup_progress : "has"
+users ||--o| user_preferences : "has"
+users ||--o{ tenant_users : "has"
+users ||--o| person_profiles : "has"
+users ||--o{ org_apps : "applicant"
+users ||--o{ verification_tokens : "for"
+
+tenants ||--o{ tenant_users : "has"
+tenants ||--o{ roles : "has"
+tenants ||--o| vendor_profiles : "has"
+tenants ||--o{ org_docs : "has"
+org_apps ||--o{ org_docs : "has"
+
+workflow_templates ||--o{ workflow_phases : "has"
+
+person_profiles ||--o{ medical_licenses : "holder"
+person_profiles ||--o{ doctor_profiles : "has"
+medical_licenses ||--o{ doctor_profiles : "linked"
+vendor_profiles ||--o{ doctor_profiles : "has"
+
+org_apps }o--|| tenants : "created_tenant_id"
+
+legend
+  Historical reference: same structure as docs/uml/db_schema.puml
+  Some FKs differ from app/models; see 06_consolidated_signup_trust_er.puml
+  Promotions engine (schema promo, 7 tables): see 08_promo_engine_er.puml (app/models/promo/, Alembic c3a1d2e4f506)
+endlegend
+
+@enduml

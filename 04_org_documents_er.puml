@@ -1,0 +1,35 @@
+@startuml 04_org_documents_er
+title org schema — organization documents
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+package "core" {
+  entity "users" as users {
+    * id : uuid PK
+  }
+  entity "tenants" as tenants {
+    * id : uuid PK
+  }
+  entity "organization_applications" as org_apps {
+    * id : uuid PK
+  }
+}
+
+package "org" {
+  entity "organization_documents" as org_docs {
+    * id : uuid PK
+    --
+    organization_application_id : uuid FK -> org_apps
+    tenant_id : uuid FK -> tenants
+    document_type : text
+    file_key : text
+    uploaded_by_user_id : uuid FK -> users
+    uploaded_at : timestamptz
+  }
+}
+
+org_apps ||--o{ org_docs
+tenants ||--o{ org_docs
+users ||--o{ org_docs : "uploaded_by"
+
+@enduml

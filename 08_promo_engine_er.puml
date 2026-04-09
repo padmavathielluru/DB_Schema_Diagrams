@@ -1,0 +1,132 @@
+@startuml 08_promo_engine_er
+title promo schema — promotions engine (discounts, coupons, content assets, usage)
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+package "core" <<Cross-schema>> {
+  entity "tenants" as tenants {
+    * id : uuid PK
+    --
+    **Stub:** full model in 02_core_identity_er.puml
+  }
+}
+
+package "promo" {
+  entity "promotions" as promotions {
+    * id : uuid PK
+    --
+    tenant_id : uuid FK -> core.tenants
+    owner_type : text
+    owner_id : uuid
+    name : text
+    type : text
+    value : numeric(12,2)
+    max_discount : numeric(12,2)
+    priority : int
+    stackable : boolean
+    status : text
+    approval_status : text
+    start_at : timestamptz
+    end_at : timestamptz
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+
+  entity "promo_conditions" as promo_conditions {
+    * id : uuid PK
+    --
+    promotion_id : uuid FK -> promotions
+    condition_type : text
+    operator : text
+    value : jsonb
+  }
+
+  entity "promo_targets" as promo_targets {
+    * id : uuid PK
+    --
+    promotion_id : uuid FK -> promotions
+    target_type : text
+    target_id : uuid
+  }
+
+  entity "coupons" as coupons {
+    * id : uuid PK
+    --
+    tenant_id : uuid FK -> core.tenants
+    promotion_id : uuid FK -> promotions
+    owner_type : text
+    owner_id : uuid
+    code : text
+    usage_limit : int
+    usage_per_user : int
+    expires_at : timestamptz
+    created_at : timestamptz
+  }
+
+  entity "promo_usages" as promo_usages {
+    * id : uuid PK
+    --
+    promotion_id : uuid FK -> promotions
+    coupon_id : uuid FK -> coupons
+    user_id : uuid
+    order_id : uuid
+    used_at : timestamptz
+    discount_amount : numeric(12,2)
+    ..
+    **No DB FK** to core.users / orders (app-enforced)
+  }
+
+  entity "promotion_assets" as promotion_assets {
+    * id : uuid PK
+    --
+    tenant_id : uuid FK -> core.tenants
+    promotion_id : uuid FK -> promotions
+    owner_type : text
+    owner_id : uuid
+    asset_type : text
+    image_url : text
+    title : text
+    subtitle : text
+    cta_text : text
+    cta_link : text
+    surface : text
+    sequence : int
+    priority : int
+    is_visible : boolean
+    start_at : timestamptz
+    end_at : timestamptz
+    asset_metadata : jsonb
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+
+  entity "promotion_asset_regions" as promotion_asset_regions {
+    * id : uuid PK
+    --
+    asset_id : uuid FK -> promotion_assets
+    country_code : text
+    state_code : text
+    city : text
+  }
+}
+
+tenants ||--o{ promotions : tenant_id
+tenants ||--o{ coupons : tenant_id
+tenants ||--o{ promotion_assets : tenant_id
+
+promotions ||--o{ promo_conditions : promotion_id
+promotions ||--o{ promo_targets : promotion_id
+promotions ||--o{ coupons : promotion_id
+promotions ||--o{ promo_usages : promotion_id
+promotions ||--o{ promotion_assets : promotion_id
+
+coupons ||--o{ promo_usages : coupon_id
+
+promotion_assets ||--o{ promotion_asset_regions : asset_id
+
+legend
+  Source: alembic c3a1d2e4f506 + app/models/promo/tables.py
+  Unique: uniq_coupon_code_per_tenant on (tenant_id, lower(code)); uniq_asset_sequence on assets where sequence not null
+endlegend
+
+@enduml

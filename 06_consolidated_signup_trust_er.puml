@@ -1,0 +1,176 @@
+@startuml 06_consolidated_signup_trust_er
+title EHealth — consolidated ER (signup / RBAC / org / vendor) aligned with app/models
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+package "core" {
+  entity "users" as users {
+    * id : uuid PK
+    --
+    email, password_hash, display_name, public_id
+    record_status, email_verified_at, phone_verified_at
+  }
+
+  entity "tenants" as tenants {
+    * id : uuid PK
+    --
+    name, tenant_type, status
+  }
+
+  entity "tenant_users" as tenant_users {
+    * id : uuid PK
+    --
+    user_id : FK users
+    tenant_id : FK tenants
+  }
+
+  entity "signup_progress" as signup_progress {
+    * id : uuid PK
+    --
+    user_id : FK users
+    actor_type, identity_verified
+    current_phase, allowed_next[], phase_payloads jsonb
+    schema_version, region, service_type, status
+  }
+
+  entity "workflow_templates" as workflow_templates {
+    * id : uuid PK
+  }
+
+  entity "workflow_phases" as workflow_phases {
+    * id : uuid PK
+    --
+    workflow_template_id : FK
+    phase_id, order_index
+  }
+
+  entity "user_preferences" as user_preferences {
+    * user_id : PK FK users
+    --
+    last_tenant_id : FK tenants
+  }
+
+  entity "person_profiles" as person_profiles {
+    * id : uuid PK
+    --
+    user_id : FK users
+    full_name, date_of_birth, phone
+  }
+
+  entity "medical_licenses" as medical_licenses {
+    * id : uuid PK
+    --
+    holder_person_profile_id : FK person_profiles
+    license_number, license_state, license_country
+    verification_status, verified_by : FK users
+  }
+
+  entity "organization_applications" as org_apps {
+    * id : uuid PK
+    --
+    applicant_user_id : FK users
+    status : text
+    .. PENDING | UNDER_REVIEW | APPROVED | REJECTED | SUSPENDED | WITHDRAWN ..
+    reviewed_by_user_id : FK users
+    reviewed_at : timestamptz
+    rejection_reason : text
+    second_reviewer_id : FK users
+    second_reviewed_at : timestamptz
+    created_tenant_id : FK tenants
+  }
+
+  entity "audit_events" as audit_events {
+    * id : uuid PK
+    --
+    tenant_id, actor_user_id, event_type, entity_type
+  }
+}
+
+package "access" {
+  entity "roles" as roles {
+    * id : uuid PK
+    --
+    name, tenant_id : FK tenants
+  }
+
+  entity "user_role_assignments" as ura {
+    * id : uuid PK
+    --
+    tenant_user_id : FK tenant_users
+    role_id : FK roles
+  }
+
+  entity "verification_tokens" as verification_tokens {
+    * id : uuid PK
+    --
+    user_id : FK users
+    contact, token_hash, expires_at
+  }
+
+  entity "idempotency_keys" as idempotency_keys {
+    * id : uuid PK
+  }
+}
+
+package "org" {
+  entity "organization_documents" as org_docs {
+    * id : uuid PK
+    --
+    organization_application_id : FK org_apps
+    tenant_id : FK tenants
+    uploaded_by_user_id : FK users
+  }
+}
+
+package "vendor" {
+  entity "vendor_profiles" as vendor_profiles {
+    * id : uuid PK
+    --
+    tenant_user_id : FK tenant_users
+    vendor_type : text
+    approval_status : text
+    .. PENDING | UNDER_REVIEW | APPROVED | REJECTED | SUSPENDED ..
+    approved_at : timestamptz
+    approved_by : FK users
+    rejection_reason : text
+    record_status : text
+  }
+
+  entity "doctor_profiles" as doctor_profiles {
+    * vendor_profile_id : PK FK vendor_profiles
+    --
+    license_id : FK medical_licenses
+  }
+}
+
+' --- relationships ---
+users ||--o{ tenant_users
+tenants ||--o{ tenant_users
+users ||--o{ signup_progress
+users ||--o| user_preferences
+tenants ||--o| user_preferences
+workflow_templates ||--o{ workflow_phases
+
+users ||--o| person_profiles
+person_profiles ||--o{ medical_licenses
+users ||--o{ medical_licenses : "verified_by"
+
+users ||--o{ org_apps : "applicant"
+org_apps }o--o| tenants
+users ||--o{ org_apps : "reviewed_by"
+users ||--o{ org_apps : "second_reviewer"
+
+tenants ||--o{ roles
+tenant_users ||--o{ ura
+roles ||--o{ ura
+users ||--o{ verification_tokens
+
+org_apps ||--o{ org_docs
+tenants ||--o{ org_docs
+
+tenant_users ||--o| vendor_profiles
+users ||--o{ vendor_profiles : "approved_by"
+vendor_profiles ||--|| doctor_profiles
+medical_licenses ||--o| doctor_profiles
+
+@enduml

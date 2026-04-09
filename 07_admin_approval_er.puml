@@ -1,0 +1,100 @@
+@startuml 07_admin_approval_er
+title Admin approval — doctor vendors & organization applications (DB fields)
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+note as N
+  **Platform admin** is a normal ``core.users`` row with an admin role (via ``access.user_role_assignments`` + ``access.roles``).
+  Admin UI lists pending doctors from ``vendor.vendor_profiles`` (e.g. ``list_doctors_for_admin``) and approves/rejects by updating
+  ``approval_status``, ``approved_at``, ``approved_by``, ``rejection_reason``.
+  Org onboarding uses ``core.organization_applications`` with parallel review columns (incl. optional second reviewer).
+end note
+
+package "core" {
+  entity "users" as users {
+    * id : uuid PK
+    --
+    email, display_name, record_status
+    ..
+    **Admin reviewers** are users linked below.
+  }
+
+  entity "organization_applications" as org_apps {
+    * id : uuid PK
+    --
+    applicant_user_id : uuid FK -> users
+    legal_name, trade_name, registration_number
+    organization_type : text
+    ..
+    **Review / approval**
+    status : text
+    .. PENDING | UNDER_REVIEW | APPROVED | REJECTED | SUSPENDED | WITHDRAWN ..
+    reviewed_by_user_id : uuid FK -> users
+    reviewed_at : timestamptz
+    rejection_reason : text
+    second_reviewer_id : uuid FK -> users
+    second_reviewed_at : timestamptz
+    ..
+    created_tenant_id : uuid FK -> tenants
+    created_at, updated_at : timestamptz
+  }
+
+  entity "tenants" as tenants {
+    * id : uuid PK
+  }
+
+  entity "tenant_users" as tenant_users {
+    * id : uuid PK
+    --
+    user_id : FK users
+    tenant_id : FK tenants
+  }
+}
+
+package "vendor" {
+  entity "vendor_profiles" as vendor_profiles {
+    * id : uuid PK
+    --
+    tenant_user_id : uuid FK -> tenant_users
+    vendor_type : text
+    ..
+    **Doctor admin approval**
+    approval_status : text
+    .. PENDING | UNDER_REVIEW | APPROVED | REJECTED | SUSPENDED ..
+    approved_at : timestamptz
+    approved_by : uuid FK -> users
+    rejection_reason : text
+    ..
+    record_status : text
+    created_at : timestamptz
+  }
+
+  entity "doctor_profiles" as doctor_profiles {
+    * vendor_profile_id : uuid PK FK -> vendor_profiles
+    --
+    license_id : uuid FK -> medical_licenses
+  }
+}
+
+package "core" as core_ml {
+  entity "medical_licenses" as medical_licenses {
+    * id : uuid PK
+    --
+    verification_status : text
+    verified_by : uuid FK -> users
+  }
+}
+
+users ||--o{ org_apps : "applicant"
+users ||--o{ org_apps : "reviewed_by"
+users ||--o{ org_apps : "second_reviewer"
+org_apps }o--o| tenants : "created_tenant_id"
+
+users ||--o{ tenant_users
+tenants ||--o{ tenant_users
+tenant_users ||--o| vendor_profiles
+users ||--o{ vendor_profiles : "approved_by"
+vendor_profiles ||--|| doctor_profiles
+medical_licenses ||--o| doctor_profiles
+
+@enduml

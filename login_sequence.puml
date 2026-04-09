@@ -1,0 +1,35 @@
+@startuml login_sequence
+title Login Flow - Sequence
+actor User
+participant "Frontend" as FE
+participant "Backend API" as API
+database "Database" as DB
+
+User -> FE: Email + password (or Google id_token)
+FE -> API: POST /access/login\n{email, password}\nor POST /access/login/google {id_token}
+API -> DB: Find user, verify password / Google token
+DB --> API: user, contexts
+
+API -> API: Load contexts (tenant_user, role)\nPick default context (requested / last / org_admin / doctor / patient)
+API -> DB: UPDATE user_preferences last_tenant_id (if chosen)
+API -> API: Build JWT (sub, email, tenant_id, actor_type)
+API --> FE: 200 {access_token, user}
+
+FE -> FE: Store token
+
+alt Multiple contexts
+  FE -> API: GET /access/me/contexts\nBearer
+  API -> DB: SELECT tenant_users, tenants, roles
+  DB --> API: list
+  API --> FE: 200 {contexts: [{tenant_id, tenant_name, actor_type}, ...]}
+  User -> FE: Choose context
+  FE -> API: POST /access/token/context\nBearer, {tenant_id}
+  API --> FE: 200 {access_token} (new JWT)
+  FE -> FE: Replace token, redirect by actor_type
+else Single context
+  FE -> FE: Redirect by actor_type from JWT
+end
+
+FE -> User: Redirect to Patient app | Doctor dashboard | Org dashboard | Staff dashboard
+
+@enduml

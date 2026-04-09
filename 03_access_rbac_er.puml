@@ -1,0 +1,63 @@
+@startuml 03_access_rbac_er
+title access schema — RBAC, verification tokens, idempotency
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+package "core" as core_ref {
+  entity "users" as users {
+    * id : uuid PK
+  }
+  entity "tenant_users" as tenant_users {
+    * id : uuid PK
+  }
+  entity "tenants" as tenants {
+    * id : uuid PK
+  }
+}
+
+package "access" {
+  entity "roles" as roles {
+    * id : uuid PK
+    --
+    name : text
+    tenant_id : uuid FK -> tenants
+    created_at : timestamptz
+  }
+
+  entity "user_role_assignments" as ura {
+    * id : uuid PK
+    --
+    tenant_user_id : uuid FK -> tenant_users
+    role_id : uuid FK -> roles
+    record_status : text
+    created_at : timestamptz
+  }
+
+  entity "verification_tokens" as verification_tokens {
+    * id : uuid PK
+    --
+    contact : text
+    token_type : text
+    token_hash : text
+    expires_at : timestamptz
+    user_id : uuid FK -> users
+    created_at : timestamptz
+  }
+
+  entity "idempotency_keys" as idempotency_keys {
+    * id : uuid PK
+    --
+    idempotency_key : text
+    scope_type : text
+    scope_id : text
+    result_json : jsonb
+    created_at : timestamptz
+  }
+}
+
+tenants ||--o{ roles
+roles ||--o{ ura
+tenant_users ||--o{ ura
+users ||--o{ verification_tokens
+
+@enduml

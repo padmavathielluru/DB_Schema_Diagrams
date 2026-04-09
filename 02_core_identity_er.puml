@@ -1,0 +1,161 @@
+@startuml 02_core_identity_er
+title core schema — identity, signup, workflow, org applications, audit
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+package "core" {
+  entity "users" as users {
+    * id : uuid PK
+    --
+    email : text
+    password_hash : text
+    display_name : text
+    public_id : text
+    timezone : text
+    record_status : text
+    email_verified_at : timestamptz
+    phone_verified_at : timestamptz
+    created_at : timestamptz
+  }
+
+  entity "tenants" as tenants {
+    * id : uuid PK
+    --
+    name : text
+    tenant_type : text
+    status : text
+    created_at : timestamptz
+  }
+
+  entity "tenant_users" as tenant_users {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    tenant_id : uuid FK -> tenants
+    created_at : timestamptz
+    ..
+    **No role_id** — roles via ``access.user_role_assignments``
+  }
+
+  entity "signup_progress" as signup_progress {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    actor_type : text
+    identity_verified : boolean
+    current_phase : text
+    allowed_next : text[]
+    schema_version : int
+    region : text
+    service_type : text
+    status : text
+    phase_payloads : jsonb
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+
+  entity "workflow_templates" as workflow_templates {
+    * id : uuid PK
+    --
+    actor_type : text
+    region : text
+    service_type : text
+    schema_version : int
+    created_at : timestamptz
+  }
+
+  entity "workflow_phases" as workflow_phases {
+    * id : uuid PK
+    --
+    workflow_template_id : uuid FK -> workflow_templates
+    phase_id : text
+    order_index : int
+    required_document_types : jsonb
+    created_at : timestamptz
+  }
+
+  entity "user_preferences" as user_preferences {
+    * user_id : uuid PK FK -> users
+    --
+    last_tenant_id : uuid FK -> tenants
+    updated_at : timestamptz
+  }
+
+  entity "person_profiles" as person_profiles {
+    * id : uuid PK
+    --
+    user_id : uuid FK -> users
+    full_name : text
+    date_of_birth : date
+    phone : text
+    created_at : timestamptz
+  }
+
+  entity "medical_licenses" as medical_licenses {
+    * id : uuid PK
+    --
+    license_number : text
+    license_state : text
+    license_country : text
+    holder_person_profile_id : uuid FK -> person_profiles
+    verification_status : text
+    verified_at : timestamptz
+    verified_by : uuid FK -> users
+    created_at : timestamptz
+  }
+
+  entity "organization_applications" as org_apps {
+    * id : uuid PK
+    --
+    applicant_user_id : uuid FK -> users
+    legal_name : text
+    trade_name : text
+    registration_number : text
+    contact_email : text
+    contact_name : text
+    organization_type : text
+    ..
+    **Admin / reviewer**
+    status : text
+    .. PENDING | UNDER_REVIEW | APPROVED | REJECTED | SUSPENDED | WITHDRAWN ..
+    reviewed_by_user_id : uuid FK -> users
+    reviewed_at : timestamptz
+    rejection_reason : text
+    second_reviewer_id : uuid FK -> users
+    second_reviewed_at : timestamptz
+    ..
+    created_tenant_id : uuid FK -> tenants
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+
+  entity "audit_events" as audit_events {
+    * id : uuid PK
+    --
+    tenant_id : uuid (logical)
+    actor_user_id : uuid
+    actor_role_id : uuid
+    event_type : text
+    entity_type : text
+    entity_id : uuid
+    request_id : text
+    metadata : jsonb
+    ip_address : text
+    user_agent : text
+    created_at : timestamptz
+  }
+}
+
+users ||--o{ signup_progress
+users ||--o| user_preferences
+users ||--o{ tenant_users
+users ||--o| person_profiles
+users ||--o{ org_apps : "applicant"
+users ||--o{ org_apps : "reviewed_by"
+users ||--o{ org_apps : "second_reviewer"
+tenants ||--o{ tenant_users
+workflow_templates ||--o{ workflow_phases
+person_profiles ||--o{ medical_licenses : "holder"
+org_apps }o--o| tenants : "created_tenant_id"
+
+@enduml

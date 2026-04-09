@@ -1,0 +1,68 @@
+@startuml signup_sequence
+title Signup Flow - Sequence (Solo Doctor)
+actor User
+participant "Frontend" as FE
+participant "Backend API" as API
+database "Database" as DB
+
+== Role + Basic account ==
+User -> FE: Select role, email, password
+FE -> API: POST /access/signup\n{email, password, display_name}
+API -> DB: INSERT core.users
+DB --> API: user id
+API --> FE: 200 {access_token, user}
+FE -> FE: Store token
+
+== Email verification ==
+User -> FE: Request email OTP
+FE -> API: POST /access/verify-email/send\nBearer token, {email}
+API -> DB: Store OTP / send email
+API --> FE: 200
+User -> FE: Enter email OTP code
+FE -> API: POST /access/verify-email/confirm\n{email, code}
+API -> DB: SET email_verified_at
+API --> FE: 200
+
+== Phone verification ==
+User -> FE: Enter phone
+FE -> API: POST /access/verify-phone/send\nBearer, {phone}
+API -> DB: Store OTP / send SMS
+API --> FE: 200
+User -> FE: Enter phone OTP
+FE -> API: POST /access/verify-phone/confirm\nBearer, {phone, code}
+API -> DB: SET phone_verified_at
+API --> FE: 200
+
+== Identity established - Lock role ==
+FE -> API: POST /signup/start\nBearer, {actor_type: doctor}
+API -> DB: SELECT identity verified?\nINSERT/GET signup_progress
+DB --> API: progress
+API --> FE: 200 {allowed_next: [personal_profile]}
+
+== Create solo tenant (Model A) ==
+FE -> API: POST /tenant/solo\nBearer, Idempotency-Key, {name}
+API -> DB: INSERT core.tenants, tenant_users
+DB --> API: tenant_id
+API --> FE: 200 {tenant_id}
+
+== Role-based phases ==
+FE -> API: GET /signup/schema?actor=doctor&region=IN
+API -> DB: SELECT workflow_phases
+DB --> API: stages
+API --> FE: 200 {stages, schema_version}
+
+loop For each phase (strict order)
+  User -> FE: Fill phase form
+  FE -> API: POST /signup/submit-phase\nBearer, {phase_id, payload}
+  API -> DB: UPDATE signup_progress\n(current_phase, allowed_next)
+  DB --> API: OK
+  API --> FE: 200 {allowed_next}
+end
+
+== Onboard doctor ==
+FE -> API: POST /vendor/onboard-doctor\nBearer, {tenant_id, license_number, full_name, ...}
+API -> DB: person_profile, medical_license,\nvendor_profile, doctor_profile
+DB --> API: ids
+API --> FE: 200
+
+@enduml

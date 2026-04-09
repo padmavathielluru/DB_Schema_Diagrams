@@ -1,0 +1,64 @@
+@startuml 05_vendor_doctor_er
+title vendor + core trust slice — vendor & doctor profiles
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+note as N
+  **doctor_profiles** PK = ``vendor_profile_id`` (1:1 with vendor row).
+  **medical_licenses** table is in schema **core** (holder → person_profiles).
+  **Admin approval** lives on ``vendor_profiles``: ``approval_status``, ``approved_at``, ``approved_by`` → ``users``, ``rejection_reason``.
+end note
+
+package "core" {
+  entity "users" as users {
+    * id : uuid PK
+    --
+    .. platform admin approves doctor via ``approved_by`` ..
+  }
+
+  entity "tenant_users" as tenant_users {
+    * id : uuid PK
+  }
+  entity "person_profiles" as person_profiles {
+    * id : uuid PK
+  }
+  entity "medical_licenses" as medical_licenses {
+    * id : uuid PK
+    --
+    holder_person_profile_id : uuid FK -> person_profiles
+    ..
+  }
+}
+
+package "vendor" {
+  entity "vendor_profiles" as vendor_profiles {
+    * id : uuid PK
+    --
+    tenant_user_id : uuid FK -> tenant_users
+    vendor_type : text
+    approval_status : text
+    .. PENDING | UNDER_REVIEW | APPROVED | REJECTED | SUSPENDED ..
+    approved_at : timestamptz
+    approved_by : uuid FK -> users
+    rejection_reason : text
+    record_status : text
+    created_at : timestamptz
+  }
+
+  entity "doctor_profiles" as doctor_profiles {
+    * vendor_profile_id : uuid PK FK -> vendor_profiles
+    --
+    license_id : uuid FK -> medical_licenses
+    qualification : text
+    specialization : text
+    years_experience : int
+  }
+}
+
+tenant_users ||--o| vendor_profiles
+users ||--o{ vendor_profiles : "approved_by"
+vendor_profiles ||--|| doctor_profiles
+medical_licenses ||--o| doctor_profiles : "license_id"
+person_profiles ||--o{ medical_licenses : "holder"
+
+@enduml
